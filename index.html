@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Math Rush Hour</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background: radial-gradient(circle at 50% 0%, #1e293b, #0f172a);
+            color: white;
+            touch-action: none; /* Prevents pull-to-refresh and weird scrolling on mobile */
+            overflow: hidden;
+        }
+
+        /* Board Styling */
+        #board-container {
+            /* Width & Height are now set dynamically in JS based on Level Grid */
+            background-color: #475569; /* Asphalt color */
+            border: 8px solid #1e293b;
+            border-radius: 12px;
+            position: relative;
+            box-shadow: 
+                0 20px 40px rgba(0,0,0,0.6), 
+                inset 0 5px 15px rgba(0,0,0,0.5),
+                inset 0 0 0 2px rgba(255,255,255,0.1); /* 3D rim */
+            transition: width 0.3s ease, height 0.3s ease;
+        }
+
+        /* Exit Marker */
+        .exit-marker {
+            position: absolute;
+            right: -10px;
+            width: 10px;
+            /* Height and Top are set dynamically */
+            background: linear-gradient(to right, #22c55e, #16a34a);
+            border-radius: 0 6px 6px 0;
+            box-shadow: 2px 0 10px rgba(34, 197, 94, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+            writing-mode: vertical-rl;
+            animation: pulse-glow 2s infinite;
+            transition: top 0.3s ease, height 0.3s ease;
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 2px 0 10px rgba(34, 197, 94, 0.5); }
+            50% { box-shadow: 2px 0 20px rgba(34, 197, 94, 1); }
+        }
+
+        /* Enhanced Pure CSS Vehicle Styling */
+        .vehicle {
+            position: absolute;
+            border-radius: 6px;
+            cursor: grab;
+            user-select: none;
+            box-shadow: 
+                0 6px 8px rgba(0,0,0,0.5), 
+                inset 0 2px 4px rgba(255,255,255,0.4),
+                inset 0 -2px 6px rgba(0,0,0,0.3);
+            border: 1px solid rgba(0,0,0,0.6);
+            /* Padding from cell edges */
+            margin: 2px;
+            transition: transform 0.2s ease-out;
+            will-change: transform;
+            overflow: hidden; 
+        }
+
+        /* Windshields */
+        .vehicle::before, .vehicle::after {
+            content: '';
+            position: absolute;
+            background: #0f172a; /* dark tinted glass */
+            border-radius: 2px;
+            box-shadow: inset 0 1px 3px rgba(255,255,255,0.2);
+            border: 1px solid rgba(0,0,0,0.8);
+        }
+
+        /* Horizontal Car Layout */
+        .vehicle.h-car::before {
+            width: 15%; height: 80%;
+            left: 15%; top: 10%; /* rear window */
+        }
+        .vehicle.h-car::after {
+            width: 20%; height: 80%;
+            right: 15%; top: 10%; /* front window */
+        }
+
+        /* Vertical Car Layout */
+        .vehicle.v-car::before {
+            height: 15%; width: 80%;
+            top: 15%; left: 10%; /* front window */
+        }
+        .vehicle.v-car::after {
+            height: 20%; width: 80%;
+            bottom: 15%; left: 10%; /* rear window */
+        }
+
+        .vehicle.dragging {
+            z-index: 50;
+            cursor: grabbing;
+            box-shadow: 
+                0 15px 25px rgba(0,0,0,0.6), 
+                inset 0 3px 6px rgba(255,255,255,0.5);
+            transition: none; /* Remove transition for instant drag follow */
+            transform: scale(1.04);
+        }
+
+        .red-car {
+            /* Hero Car gets a racing stripe */
+            background-color: #ef4444;
+            background-image: 
+                linear-gradient(to bottom, transparent 40%, rgba(255,255,255,0.8) 40%, rgba(255,255,255,0.8) 60%, transparent 60%), 
+                linear-gradient(135deg, #ef4444, #991b1b);
+        }
+
+        /* Custom Scrollbar for hidden elements */
+        ::-webkit-scrollbar { display: none; }
+
+        /* Animations */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop { animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-5px); }
+            40%, 80% { transform: translateX(5px); }
+    }
+    .animate-shake { animation: shake 0.4s ease-in-out; }
+
+    /* Main Menu Styles */
+    .menu-btn {
+        background: linear-gradient(to bottom, #3b82f6, #2563eb);
+        border: 4px solid #1e3a8a;
+        box-shadow: 0 8px 0 #1e3a8a, 0 15px 20px rgba(0,0,0,0.4);
+        transition: all 0.1s;
+    }
+    .menu-btn:active {
+        transform: translateY(8px);
+        box-shadow: 0 0px 0 #1e3a8a, 0 5px 10px rgba(0,0,0,0.4);
+    }
+    .menu-btn:hover {
+        filter: brightness(1.1);
+    }
+</style>
+</head>
+<body class="w-screen h-screen overflow-hidden relative">
+
+    <!-- Interactive Background -->
+    <canvas id="bg-canvas" class="fixed inset-0 z-[-1]"></canvas>
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center z-50 bg-slate-900/60 backdrop-blur-sm">
+        <h1 class="text-6xl md:text-8xl font-black text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 to-yellow-600 drop-shadow-[0_5px_5px_rgba(0,0,0,0.8)] mb-12 tracking-widest animate-bounce text-center leading-tight">MATH<br>RUSH</h1>
+        <div class="flex flex-col gap-6 w-64">
+            <button onclick="startGame()" class="menu-btn text-white text-3xl font-bold py-4 rounded-2xl w-full">PLAY</button>
+            <button onclick="openModal('settings-modal')" class="menu-btn text-white text-3xl font-bold py-4 rounded-2xl w-full" style="background: linear-gradient(to bottom, #8b5cf6, #6d28d9); border-color: #4c1d95; box-shadow: 0 8px 0 #4c1d95, 0 15px 20px rgba(0,0,0,0.4);">SETTINGS</button>
+            <button onclick="openModal('credits-modal')" class="menu-btn text-white text-3xl font-bold py-4 rounded-2xl w-full" style="background: linear-gradient(to bottom, #10b981, #059669); border-color: #064e3b; box-shadow: 0 8px 0 #064e3b, 0 15px 20px rgba(0,0,0,0.4);">CREDITS</button>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex-col items-center justify-center p-4">
+        <div class="bg-white text-slate-900 rounded-2xl p-8 w-full max-w-sm shadow-2xl flex flex-col items-center animate-pop">
+            <h2 class="text-3xl font-black text-slate-700 mb-6">Settings</h2>
+            <div class="flex items-center justify-between w-full mb-8 px-4">
+                <span class="text-xl font-bold text-slate-600">Sound Effects</span>
+                <button id="toggle-sound-btn" onclick="toggleSound()" class="bg-green-500 text-white font-bold py-2 px-6 rounded-full transition">ON</button>
+            </div>
+            <button onclick="closeModal('settings-modal')" class="w-full py-3 rounded-xl font-bold text-white bg-blue-500 hover:bg-blue-400 transition">Close</button>
+        </div>
+    </div>
+
+    <!-- Credits Modal -->
+    <div id="credits-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-[200] flex-col items-center justify-center p-4">
+        <div class="bg-white text-slate-900 rounded-2xl p-8 w-full max-w-sm shadow-2xl flex flex-col items-center animate-pop text-center">
+            <h2 class="text-3xl font-black text-slate-700 mb-4">Credits</h2>
+            <p class="text-lg text-slate-500 mb-2">Designed and developed by</p>
+            <p class="text-xl font-bold text-blue-600 mb-2">Angelina Deniaga & Musa Abu Hadeed</p>
+            <p class="text-md text-slate-400 mb-8">2026</p>
+            <button onclick="closeModal('credits-modal')" class="w-full py-3 rounded-xl font-bold text-white bg-blue-500 hover:bg-blue-400 transition">Close</button>
+        </div>
+    </div>
+
+    <!-- Game Wrapper -->
+    <div id="game-screen" class="hidden w-full h-full flex-col items-center justify-center">
+
+    <!-- Header -->
+    <div class="mb-4 text-center">
+        <h1 class="text-4xl font-bold text-yellow-400 drop-shadow-md mb-2 tracking-wide">Math Rush Hour</h1>
+        <div class="flex items-center justify-center space-x-4">
+            <span id="level-indicator" class="text-lg font-semibold bg-slate-800 px-4 py-1 rounded-full border border-slate-600">Level 1</span>
+            <button onclick="resetBoard()" class="text-sm bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded-full shadow transition">Reset</button>
+        </div>
+    </div>
+
+    <!-- Game Container -->
+    <div id="board-container">
+        <div class="exit-marker" id="exit-marker">EXIT</div>
+        <!-- Vehicles injected here -->
+    </div>
+
+    <!-- Instructions -->
+    <p class="mt-6 text-slate-400 text-center max-w-xs text-sm">
+        Slide the <span class="text-red-400 font-bold">Red Car</span> to the right exit. <br>
+        Solve a math problem for every move!
+    </p>
+
+    <!-- Math Challenge Modal Overlay -->
+    <div id="math-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex-col items-center justify-center p-4">
+        <div class="bg-white text-slate-900 rounded-2xl p-6 w-full max-w-sm shadow-2xl flex flex-col items-center animate-pop">
+            <h2 class="text-xl font-bold text-slate-500 mb-1 uppercase tracking-wide">Move Authorization</h2>
+            <p class="text-sm text-slate-400 mb-6">Solve to confirm your move!</p>
+            
+            <div id="math-question" class="text-5xl font-black text-blue-600 mb-6 tracking-tighter">
+                5 + 7 = ?
+            </div>
+
+            <form id="math-form" class="w-full flex flex-col items-center" onsubmit="submitMath(event)">
+                <input type="number" id="math-input" 
+                       class="w-3/4 text-center text-3xl font-bold p-3 border-4 border-slate-200 rounded-xl focus:border-blue-500 focus:outline-none mb-6 transition" 
+                       placeholder="Answer" autocomplete="off">
+                
+                <div class="flex w-full space-x-3">
+                    <button type="button" onclick="cancelMove()" class="flex-1 py-3 rounded-xl font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 transition">Cancel</button>
+                    <button type="submit" class="flex-1 py-3 rounded-xl font-bold text-white bg-green-500 hover:bg-green-400 shadow-lg shadow-green-500/30 transition">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Notification (for wrong answers) -->
+    <div id="toast" class="fixed top-10 transform -translate-y-20 opacity-0 bg-red-500 text-white px-6 py-3 rounded-full font-bold shadow-lg transition-all duration-300 z-[150]">
+        Incorrect! Car returned to start.
+    </div>
+
+    <!-- Level Complete Modal -->
+    <div id="win-modal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-md z-[200] flex-col items-center justify-center p-4">
+        <div class="text-center animate-pop">
+            <div id="win-emoji" class="text-8xl mb-4">🏆</div>
+            <h2 id="win-title" class="text-5xl font-black text-yellow-400 mb-2 drop-shadow-[0_0_15px_rgba(250,204,21,0.5)]">Level Cleared!</h2>
+            <p id="win-msg" class="text-xl text-slate-300 mb-8">Great math & logic skills!</p>
+            <button onclick="nextLevel()" id="win-btn" class="bg-blue-600 hover:bg-blue-500 text-white text-2xl font-bold py-4 px-10 rounded-full shadow-[0_0_20px_rgba(37,99,235,0.6)] transition hover:scale-105 active:scale-95">
+            Next Level
+        </button>
+    </div>
+</div>
+
+</div> <!-- CLOSING GAME WRAPPER HERE -->
+
+<script>
+    // Game Constants and Data
+        const MAX_BOARD_PX = 320; 
+        let currentGridSize = 6;
+        let CELL_SIZE = 53; 
+        
+        const CAR_COLORS = [
+            'linear-gradient(135deg, #3b82f6, #1d4ed8)', // Blue
+            'linear-gradient(135deg, #10b981, #047857)', // Green
+            'linear-gradient(135deg, #f59e0b, #b45309)', // Orange
+            'linear-gradient(135deg, #8b5cf6, #5b21b6)', // Purple
+            'linear-gradient(135deg, #ec4899, #be185d)', // Pink
+            'linear-gradient(135deg, #06b6d4, #0e7490)', // Cyan
+            'linear-gradient(135deg, #d946ef, #a21caf)', // Fuchsia
+            'linear-gradient(135deg, #84cc16, #4d7c0f)'  // Lime
+        ];
+
+        // 10 Levels Definition
+        const levels = [
+            // Levels 1-3: 6x6 (Beginner)
+            [ { id: 'red', len: 2, dir: 'h', r: 2, c: 1, isRed: true }, { id: 't1', len: 3, dir: 'v', r: 1, c: 3 }, { id: 'c1', len: 2, dir: 'h', r: 0, c: 1 }, { id: 'c2', len: 2, dir: 'v', r: 4, c: 4 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 2, c: 0, isRed: true }, { id: 'c1', len: 2, dir: 'v', r: 1, c: 2 }, { id: 't1', len: 3, dir: 'v', r: 0, c: 3 }, { id: 'c2', len: 2, dir: 'h', r: 4, c: 2 }, { id: 't2', len: 3, dir: 'h', r: 5, c: 0 }, { id: 'c3', len: 2, dir: 'v', r: 0, c: 5 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 2, c: 1, isRed: true }, { id: 't1', len: 3, dir: 'v', r: 0, c: 0 }, { id: 'c1', len: 2, dir: 'h', r: 0, c: 1 }, { id: 'c2', len: 2, dir: 'v', r: 0, c: 3 }, { id: 't2', len: 3, dir: 'v', r: 1, c: 5 }, { id: 'c3', len: 2, dir: 'h', r: 3, c: 2 }, { id: 'c4', len: 2, dir: 'v', r: 4, c: 1 }, { id: 't3', len: 3, dir: 'h', r: 5, c: 2 } ],
+            
+            // Levels 4-6: 8x8 (Intermediate - Dense Traffic)
+            [ { id: 'red', len: 2, dir: 'h', r: 3, c: 1, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 2, c: 4 }, { id: 'v2', len: 2, dir: 'v', r: 1, c: 5 }, { id: 'h1', len: 3, dir: 'h', r: 2, c: 1 }, { id: 'h2', len: 2, dir: 'h', r: 4, c: 2 }, { id: 'v3', len: 3, dir: 'v', r: 5, c: 1 }, { id: 'h3', len: 2, dir: 'h', r: 6, c: 2 }, { id: 'v4', len: 2, dir: 'v', r: 4, c: 4 }, { id: 'h4', len: 3, dir: 'h', r: 0, c: 2 }, { id: 'v5', len: 3, dir: 'v', r: 0, c: 6 }, { id: 'h5', len: 2, dir: 'h', r: 7, c: 5 }, { id: 'v6', len: 2, dir: 'v', r: 4, c: 7 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 4, c: 2, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 3, c: 5 }, { id: 'h1', len: 2, dir: 'h', r: 2, c: 4 }, { id: 'h2', len: 3, dir: 'h', r: 5, c: 2 }, { id: 'v2', len: 2, dir: 'v', r: 6, c: 4 }, { id: 'v3', len: 3, dir: 'v', r: 1, c: 2 }, { id: 'h3', len: 2, dir: 'h', r: 0, c: 2 }, { id: 'v4', len: 3, dir: 'v', r: 0, c: 7 }, { id: 'h4', len: 2, dir: 'h', r: 1, c: 5 }, { id: 'v5', len: 2, dir: 'v', r: 3, c: 6 }, { id: 'h5', len: 2, dir: 'h', r: 7, c: 6 }, { id: 'v6', len: 2, dir: 'v', r: 6, c: 1 }, { id: 'h6', len: 3, dir: 'h', r: 7, c: 2 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 3, c: 0, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 2, c: 3 }, { id: 'h1', len: 2, dir: 'h', r: 2, c: 1 }, { id: 'v2', len: 2, dir: 'v', r: 0, c: 2 }, { id: 'h2', len: 3, dir: 'h', r: 0, c: 3 }, { id: 'v3', len: 3, dir: 'v', r: 1, c: 6 }, { id: 'h3', len: 2, dir: 'h', r: 5, c: 2 }, { id: 'v4', len: 2, dir: 'v', r: 4, c: 4 }, { id: 'h4', len: 2, dir: 'h', r: 6, c: 3 }, { id: 'v5', len: 3, dir: 'v', r: 5, c: 5 }, { id: 'h5', len: 2, dir: 'h', r: 4, c: 6 }, { id: 'v6', len: 2, dir: 'v', r: 6, c: 7 }, { id: 'h6', len: 2, dir: 'h', r: 7, c: 0 }, { id: 'v7', len: 2, dir: 'v', r: 4, c: 0 } ],
+            
+            // Levels 7-10: 10x10 (Expert - Massive Gridlocks)
+            [ { id: 'red', len: 2, dir: 'h', r: 4, c: 1, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 3, c: 4 }, { id: 'v2', len: 3, dir: 'v', r: 2, c: 5 }, { id: 'h1', len: 3, dir: 'h', r: 2, c: 1 }, { id: 'v3', len: 2, dir: 'v', r: 0, c: 2 }, { id: 'h2', len: 2, dir: 'h', r: 0, c: 3 }, { id: 'v4', len: 3, dir: 'v', r: 0, c: 6 }, { id: 'h3', len: 2, dir: 'h', r: 1, c: 7 }, { id: 'v5', len: 3, dir: 'v', r: 3, c: 8 }, { id: 'h4', len: 3, dir: 'h', r: 6, c: 6 }, { id: 'v6', len: 2, dir: 'v', r: 7, c: 8 }, { id: 'h5', len: 2, dir: 'h', r: 9, c: 6 }, { id: 'v7', len: 3, dir: 'v', r: 6, c: 5 }, { id: 'h6', len: 2, dir: 'h', r: 8, c: 3 }, { id: 'v8', len: 2, dir: 'v', r: 6, c: 3 }, { id: 'h7', len: 2, dir: 'h', r: 6, c: 1 }, { id: 'v9', len: 3, dir: 'v', r: 7, c: 1 }, { id: 'h8', len: 2, dir: 'h', r: 9, c: 2 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 5, c: 2, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 4, c: 5 }, { id: 'h1', len: 3, dir: 'h', r: 4, c: 2 }, { id: 'v2', len: 2, dir: 'v', r: 2, c: 3 }, { id: 'h2', len: 2, dir: 'h', r: 1, c: 3 }, { id: 'v3', len: 3, dir: 'v', r: 0, c: 6 }, { id: 'h3', len: 3, dir: 'h', r: 2, c: 6 }, { id: 'v4', len: 2, dir: 'v', r: 1, c: 9 }, { id: 'h4', len: 2, dir: 'h', r: 4, c: 7 }, { id: 'v5', len: 3, dir: 'v', r: 6, c: 7 }, { id: 'h5', len: 2, dir: 'h', r: 9, c: 7 }, { id: 'v6', len: 2, dir: 'v', r: 7, c: 9 }, { id: 'h6', len: 3, dir: 'h', r: 8, c: 4 }, { id: 'v7', len: 2, dir: 'v', r: 6, c: 3 }, { id: 'h7', len: 2, dir: 'h', r: 7, c: 1 }, { id: 'v8', len: 3, dir: 'v', r: 1, c: 1 }, { id: 'h8', len: 2, dir: 'h', r: 0, c: 1 }, { id: 'v9', len: 2, dir: 'v', r: 8, c: 0 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 4, c: 3, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 3, c: 6 }, { id: 'h1', len: 2, dir: 'h', r: 3, c: 4 }, { id: 'v2', len: 3, dir: 'v', r: 0, c: 5 }, { id: 'h2', len: 3, dir: 'h', r: 1, c: 6 }, { id: 'v3', len: 2, dir: 'v', r: 0, c: 9 }, { id: 'h3', len: 2, dir: 'h', r: 3, c: 8 }, { id: 'v4', len: 3, dir: 'v', r: 5, c: 8 }, { id: 'h4', len: 3, dir: 'h', r: 8, c: 7 }, { id: 'v5', len: 2, dir: 'v', r: 6, c: 6 }, { id: 'h5', len: 2, dir: 'h', r: 6, c: 4 }, { id: 'v6', len: 3, dir: 'v', r: 7, c: 4 }, { id: 'h6', len: 2, dir: 'h', r: 9, c: 2 }, { id: 'v7', len: 2, dir: 'v', r: 7, c: 1 }, { id: 'h7', len: 3, dir: 'h', r: 5, c: 1 }, { id: 'v8', len: 3, dir: 'v', r: 1, c: 2 }, { id: 'h8', len: 2, dir: 'h', r: 0, c: 2 }, { id: 'v9', len: 2, dir: 'v', r: 1, c: 0 }, { id: 'h9', len: 2, dir: 'h', r: 3, c: 0 }, { id: 'v10', len: 2, dir: 'v', r: 8, c: 0 } ],
+            [ { id: 'red', len: 2, dir: 'h', r: 5, c: 1, isRed: true }, { id: 'v1', len: 3, dir: 'v', r: 4, c: 4 }, { id: 'h1', len: 3, dir: 'h', r: 4, c: 1 }, { id: 'v2', len: 2, dir: 'v', r: 2, c: 2 }, { id: 'h2', len: 2, dir: 'h', r: 1, c: 2 }, { id: 'v3', len: 3, dir: 'v', r: 0, c: 5 }, { id: 'h3', len: 3, dir: 'h', r: 2, c: 5 }, { id: 'v4', len: 2, dir: 'v', r: 0, c: 8 }, { id: 'h4', len: 2, dir: 'h', r: 3, c: 7 }, { id: 'v5', len: 3, dir: 'v', r: 5, c: 7 }, { id: 'h5', len: 2, dir: 'h', r: 8, c: 8 }, { id: 'v6', len: 2, dir: 'v', r: 6, c: 9 }, { id: 'h6', len: 3, dir: 'h', r: 7, c: 4 }, { id: 'v7', len: 2, dir: 'v', r: 8, c: 6 }, { id: 'h7', len: 2, dir: 'h', r: 9, c: 3 }, { id: 'v8', len: 3, dir: 'v', r: 6, c: 2 }, { id: 'h8', len: 2, dir: 'h', r: 7, c: 0 }, { id: 'v9', len: 2, dir: 'v', r: 1, c: 0 }, { id: 'h9', len: 2, dir: 'h', r: 0, c: 0 }, { id: 'v10', len: 3, dir: 'v', r: 1, c: 7 }, { id: 'h10', len: 2, dir: 'h', r: 5, c: 8 } ]
+        ];
+
+        // Global State
+        let currentLevelIndex = 0;
+        let vehicles = [];
+        let isDragging = false;
+        let dragVehicle = null;
+        let startX = 0, startY = 0; 
+        let carStartX = 0, carStartY = 0; 
+        let minBound = 0, maxBound = 0; 
+        let pendingMove = null; 
+        let currentMathAnswer = null;
+        let soundEnabled = true;
+
+        // --- Audio System ---
+        const AudioContextAPI = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new AudioContextAPI();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function playTone(type) {
+        if (!audioCtx || !soundEnabled) return;
+        
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+            
+            if (type === 'pickup') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(500, now + 0.1);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'drop') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(200, now + 0.1);
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } else if (type === 'success') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, now); 
+                osc.frequency.setValueAtTime(659.25, now + 0.1); 
+                osc.frequency.setValueAtTime(783.99, now + 0.2); 
+                gainNode.gain.setValueAtTime(0.15, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'error') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.3);
+                gainNode.gain.setValueAtTime(0.15, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'win') {
+                osc.type = 'square';
+                [440, 554.37, 659.25, 880].forEach((freq, i) => {
+                    osc.frequency.setValueAtTime(freq, now + i * 0.15);
+                });
+                gainNode.gain.setValueAtTime(0.08, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.8);
+                osc.start(now);
+                osc.stop(now + 0.8);
+            } else if (type === 'finale') {
+                // Grand finale sound!
+                osc.type = 'triangle';
+                [440, 554.37, 659.25, 880, 1108.73, 1318.51].forEach((freq, i) => {
+                    osc.frequency.setValueAtTime(freq, now + i * 0.1);
+                });
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.linearRampToValueAtTime(0, now + 1.5);
+                osc.start(now);
+                osc.stop(now + 1.5);
+            }
+        }
+
+        const boardEl = document.getElementById('board-container');
+        const exitMarker = document.getElementById('exit-marker');
+
+        // --- Core Initialization ---
+
+        function initGame() {
+            loadLevel(currentLevelIndex);
+            setupGlobalPointerEvents();
+        }
+
+        function loadLevel(index) {
+            // Clean board
+            boardEl.querySelectorAll('.vehicle').forEach(el => el.remove());
+            
+            // Set Dynamic Grid Size
+            if (index < 3) currentGridSize = 6;
+            else if (index < 6) currentGridSize = 8;
+            else currentGridSize = 10;
+
+            CELL_SIZE = Math.floor(MAX_BOARD_PX / currentGridSize);
+            
+            // Apply Board Styles
+            const boardPx = currentGridSize * CELL_SIZE;
+            boardEl.style.width = `${boardPx + 16}px`; // +16 for borders
+            boardEl.style.height = `${boardPx + 16}px`;
+            
+            boardEl.style.backgroundImage = `
+                linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px), 
+                linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)
+            `;
+            boardEl.style.backgroundSize = `${CELL_SIZE}px ${CELL_SIZE}px`;
+            boardEl.style.backgroundPosition = `-1px -1px`;
+
+            vehicles = JSON.parse(JSON.stringify(levels[index]));
+            
+            let colorIdx = 0;
+
+            vehicles.forEach(v => {
+                const el = document.createElement('div');
+                el.className = `vehicle ${v.isRed ? 'red-car' : ''}`;
+                
+                // Set sizes and pure CSS orientations
+                if (v.dir === 'h') {
+                    el.style.width = `${v.len * CELL_SIZE - 4}px`;
+                    el.style.height = `${CELL_SIZE - 4}px`;
+                    el.classList.add('h-car');
+                } else {
+                    el.style.width = `${CELL_SIZE - 4}px`;
+                    el.style.height = `${v.len * CELL_SIZE - 4}px`;
+                    el.classList.add('v-car');
+                }
+
+                if (!v.isRed) {
+                    el.style.background = CAR_COLORS[colorIdx % CAR_COLORS.length];
+                    colorIdx++;
+                }
+
+                v.el = el;
+                updateVehicleTransform(v);
+                
+                // Set Exit Marker based on Red Car
+                if (v.isRed) {
+                    exitMarker.style.top = `${v.r * CELL_SIZE}px`;
+                    exitMarker.style.height = `${CELL_SIZE}px`;
+                }
+
+                el.addEventListener('pointerdown', (e) => startDrag(e, v));
+                boardEl.appendChild(el);
+            });
+
+            document.getElementById('level-indicator').innerText = `Level ${index + 1} / ${levels.length} (${currentGridSize}x${currentGridSize})`;
+        }
+
+        function resetBoard() {
+            if (pendingMove) return; 
+            loadLevel(currentLevelIndex);
+        }
+
+        function updateVehicleTransform(v) {
+            v.el.style.transform = `translate(${v.c * CELL_SIZE}px, ${v.r * CELL_SIZE}px)`;
+        }
+
+        // --- Game Logic & Grid ---
+
+        function buildGrid(ignoreId) {
+            const grid = Array(currentGridSize).fill(null).map(() => Array(currentGridSize).fill(false));
+            vehicles.forEach(v => {
+                if (v.id === ignoreId) return;
+                for (let i = 0; i < v.len; i++) {
+                    if (v.dir === 'h') grid[v.r][v.c + i] = true;
+                    else grid[v.r + i][v.c] = true;
+                }
+            });
+            return grid;
+        }
+
+        function calculateBounds(v) {
+            const grid = buildGrid(v.id);
+            if (v.dir === 'h') {
+                let minC = 0;
+                for (let c = v.c - 1; c >= 0; c--) {
+                    if (grid[v.r][c]) { minC = c + 1; break; }
+                }
+                let maxC = currentGridSize - v.len;
+                for (let c = v.c + v.len; c < currentGridSize; c++) {
+                    if (grid[v.r][c]) { maxC = c - v.len; break; }
+                }
+                minBound = minC * CELL_SIZE;
+                maxBound = maxC * CELL_SIZE;
+            } else {
+                let minR = 0;
+                for (let r = v.r - 1; r >= 0; r--) {
+                    if (grid[r][v.c]) { minR = r + 1; break; }
+                }
+                let maxR = currentGridSize - v.len;
+                for (let r = v.r + v.len; r < currentGridSize; r++) {
+                    if (grid[r][v.c]) { maxR = r - v.len; break; }
+                }
+                minBound = minR * CELL_SIZE;
+                maxBound = maxR * CELL_SIZE;
+            }
+        }
+
+        // --- Drag and Drop Interaction ---
+
+        function startDrag(e, vehicle) {
+            if (pendingMove) return; 
+            
+            initAudio(); 
+            playTone('pickup');
+
+            isDragging = true;
+            dragVehicle = vehicle;
+            startX = e.clientX;
+            startY = e.clientY;
+            
+            carStartX = vehicle.c * CELL_SIZE;
+            carStartY = vehicle.r * CELL_SIZE;
+            
+            calculateBounds(vehicle);
+            dragVehicle.el.classList.add('dragging');
+            e.preventDefault();
+        }
+
+        function setupGlobalPointerEvents() {
+            window.addEventListener('pointerdown', initAudio, { once: true }); 
+
+            window.addEventListener('pointermove', (e) => {
+                if (!isDragging || !dragVehicle) return;
+                e.preventDefault(); 
+
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+
+                let currentX = carStartX;
+                let currentY = carStartY;
+
+                if (dragVehicle.dir === 'h') {
+                    currentX = Math.max(minBound, Math.min(carStartX + dx, maxBound));
+                } else {
+                    currentY = Math.max(minBound, Math.min(carStartY + dy, maxBound));
+                }
+
+                dragVehicle.el.style.transform = `translate(${currentX}px, ${currentY}px)`;
+            }, { passive: false });
+
+            window.addEventListener('pointerup', handleDragEnd);
+            window.addEventListener('pointercancel', handleDragEnd);
+        }
+
+        function handleDragEnd() {
+            if (!isDragging || !dragVehicle) return;
+            
+            playTone('drop');
+
+            isDragging = false;
+            dragVehicle.el.classList.remove('dragging');
+
+            const transform = dragVehicle.el.style.transform;
+            const match = transform.match(/translate\(([^p]+)px,\s*([^p]+)px\)/);
+            
+            if (!match) {
+                updateVehicleTransform(dragVehicle); 
+                dragVehicle = null;
+                return;
+            }
+
+            const finalX = parseFloat(match[1]);
+            const finalY = parseFloat(match[2]);
+
+            const newC = Math.round(finalX / CELL_SIZE);
+            const newR = Math.round(finalY / CELL_SIZE);
+
+            if (newC !== dragVehicle.c || newR !== dragVehicle.r) {
+                pendingMove = {
+                    vehicle: dragVehicle,
+                    newR: newR,
+                    newC: newC,
+                    oldR: dragVehicle.r,
+                    oldC: dragVehicle.c
+                };
+                
+                dragVehicle.el.style.transform = `translate(${newC * CELL_SIZE}px, ${newR * CELL_SIZE}px)`;
+                setTimeout(triggerMathChallenge, 50); 
+            } else {
+                updateVehicleTransform(dragVehicle);
+            }
+            
+            dragVehicle = null;
+        }
+
+        // --- Math Challenge System ---
+
+        function triggerMathChallenge() {
+            const ops = ['+', '-', '*'];
+            const op = ops[Math.floor(Math.random() * ops.length)];
+            let n1, n2;
+
+            if (op === '+') {
+                n1 = Math.floor(Math.random() * 20) + 1;
+                n2 = Math.floor(Math.random() * 20) + 1;
+                currentMathAnswer = n1 + n2;
+            } else if (op === '-') {
+                n1 = Math.floor(Math.random() * 20) + 10;
+                n2 = Math.floor(Math.random() * n1) + 1; 
+                currentMathAnswer = n1 - n2;
+            } else {
+                n1 = Math.floor(Math.random() * 10) + 1;
+                n2 = Math.floor(Math.random() * 10) + 1;
+                currentMathAnswer = n1 * n2;
+            }
+
+            document.getElementById('math-question').innerText = `${n1} ${op} ${n2} = ?`;
+            
+            const inputEl = document.getElementById('math-input');
+            inputEl.value = '';
+            inputEl.classList.remove('border-red-500', 'animate-shake');
+            
+            document.getElementById('math-modal').classList.remove('hidden');
+            document.getElementById('math-modal').classList.add('flex');
+            
+            setTimeout(() => inputEl.focus(), 100);
+        }
+
+        function submitMath(e) {
+            e.preventDefault();
+            if (!pendingMove) return;
+
+            const inputEl = document.getElementById('math-input');
+            const userAns = parseInt(inputEl.value, 10);
+
+            if (userAns === currentMathAnswer) {
+                acceptPendingMove();
+            } else {
+                inputEl.classList.add('border-red-500', 'animate-shake');
+                setTimeout(() => inputEl.classList.remove('animate-shake'), 400);
+                rejectPendingMove();
+            }
+        }
+
+        function cancelMove() {
+            rejectPendingMove(false); 
+        }
+
+        function acceptPendingMove() {
+            playTone('success');
+            closeMathModal();
+            pendingMove.vehicle.r = pendingMove.newR;
+            pendingMove.vehicle.c = pendingMove.newC;
+            
+            const checkedVehicle = pendingMove.vehicle;
+            pendingMove = null;
+
+            checkWin(checkedVehicle);
+        }
+
+        function rejectPendingMove(showError = true) {
+            if (showError) playTone('error');
+            closeMathModal();
+            
+            pendingMove.vehicle.el.style.transform = `translate(${pendingMove.oldC * CELL_SIZE}px, ${pendingMove.oldR * CELL_SIZE}px)`;
+            pendingMove = null;
+
+            if (showError) {
+                showToast();
+            }
+        }
+
+        function closeMathModal() {
+            document.getElementById('math-modal').classList.remove('flex');
+            document.getElementById('math-modal').classList.add('hidden');
+        }
+
+        function showToast() {
+            const toast = document.getElementById('toast');
+            toast.style.transform = 'translateY(0)';
+            toast.style.opacity = '1';
+            setTimeout(() => {
+                toast.style.transform = 'translateY(-5rem)';
+                toast.style.opacity = '0';
+            }, 2000);
+        }
+
+        // --- Winning & Progression ---
+
+        function fireConfetti() {
+            const colors = ['#fde047', '#3b82f6', '#ef4444', '#22c55e', '#a855f7', '#ec4899'];
+            for(let i = 0; i < 150; i++) {
+                const conf = document.createElement('div');
+                conf.className = 'absolute w-3 h-3 rounded-sm z-[300] shadow-sm';
+                conf.style.background = colors[Math.floor(Math.random() * colors.length)];
+                conf.style.left = '50%';
+                conf.style.top = '40%';
+                
+                const angle = Math.random() * Math.PI * 2;
+                const velocity = 8 + Math.random() * 20;
+                const tx = Math.cos(angle) * velocity * 25;
+                const ty = Math.sin(angle) * velocity * 25 + 150; 
+                
+                conf.animate([
+                    { transform: 'translate(-50%, -50%) rotate(0deg) scale(1)', opacity: 1 },
+                    { transform: `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) rotate(${Math.random()*1080}deg) scale(0)`, opacity: 0 }
+                ], {
+                    duration: 1500 + Math.random() * 1500,
+                    easing: 'cubic-bezier(.37,0,.63,1)',
+                    fill: 'forwards'
+                });
+                document.body.appendChild(conf);
+                setTimeout(() => conf.remove(), 3000);
+            }
+        }
+
+        function checkWin(vehicle) {
+            // Reaches the rightmost edge of current grid
+            if (vehicle.isRed && vehicle.c === (currentGridSize - vehicle.len)) {
+                
+                const isFinalLevel = (currentLevelIndex === levels.length - 1);
+                
+                if (isFinalLevel) {
+                    playTone('finale');
+                    fireConfetti();
+                } else {
+                    playTone('win');
+                }
+
+                // Slide completely out of bounds!
+                setTimeout(() => {
+                    vehicle.el.style.zIndex = 100;
+                    vehicle.el.style.transform = `translate(${(currentGridSize * CELL_SIZE) + 50}px, ${vehicle.r * CELL_SIZE}px)`;
+                    
+                    setTimeout(() => {
+                        // Customize Modal based on whether we beat the game
+                        if (isFinalLevel) {
+                            document.getElementById('win-emoji').innerText = '🎉';
+                            document.getElementById('win-title').innerText = 'GAME BEATEN!';
+                            document.getElementById('win-msg').innerText = 'You are a Math & Logic Master!';
+                            document.getElementById('win-btn').innerText = 'Play Again';
+                        } else {
+                            document.getElementById('win-emoji').innerText = '🏆';
+                            document.getElementById('win-title').innerText = 'Level Cleared!';
+                            document.getElementById('win-msg').innerText = 'Great math & logic skills!';
+                            document.getElementById('win-btn').innerText = 'Next Level';
+                        }
+
+                        document.getElementById('win-modal').classList.remove('hidden');
+                        document.getElementById('win-modal').classList.add('flex');
+                    }, 600);
+                }, 100);
+            }
+        }
+
+        function nextLevel() {
+            document.getElementById('win-modal').classList.remove('flex');
+            document.getElementById('win-modal').classList.add('hidden');
+            
+            currentLevelIndex++;
+        if (currentLevelIndex >= levels.length) {
+            currentLevelIndex = 0; // Loop back
+        }
+        loadLevel(currentLevelIndex);
+    }
+
+    // --- UI & Menu Logic ---
+    function toggleSound() {
+        soundEnabled = !soundEnabled;
+        const btn = document.getElementById('toggle-sound-btn');
+        if (soundEnabled) {
+            btn.innerText = 'ON';
+            btn.className = 'bg-green-500 text-white font-bold py-2 px-6 rounded-full transition';
+        } else {
+            btn.innerText = 'OFF';
+            btn.className = 'bg-red-500 text-white font-bold py-2 px-6 rounded-full transition';
+        }
+    }
+
+    function openModal(id) {
+        document.getElementById(id).classList.remove('hidden');
+        document.getElementById(id).classList.add('flex');
+    }
+
+    function closeModal(id) {
+        document.getElementById(id).classList.remove('flex');
+        document.getElementById(id).classList.add('hidden');
+    }
+
+    function startGame() {
+        initAudio(); // Initialize audio context on player intent
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.remove('hidden');
+        document.getElementById('game-screen').classList.add('flex');
+        initGame();
+    }
+
+    // --- Interactive Background ---
+    const canvas = document.getElementById('bg-canvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+    let mouseX = -1000;
+    let mouseY = -1000;
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    window.addEventListener('mousemove', (e) => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+    });
+    window.addEventListener('touchmove', (e) => {
+        if(e.touches.length > 0) {
+            mouseX = e.touches[0].clientX;
+            mouseY = e.touches[0].clientY;
+        }
+    });
+
+    class Particle {
+        constructor() {
+            this.reset();
+            this.y = Math.random() * canvas.height; // initial random spread
+        }
+        reset() {
+            this.x = Math.random() * canvas.width;
+            this.y = canvas.height + 50;
+            this.size = Math.random() * 20 + 10;
+            this.speedY = Math.random() * -1.5 - 0.5;
+            this.speedX = (Math.random() - 0.5) * 1;
+            this.type = Math.random() > 0.5 ? 'math' : 'car';
+            this.text = ['+', '-', '×', '÷', '=', '%'][Math.floor(Math.random() * 6)];
+            this.color = `hsla(${Math.random() * 360}, 60%, 50%, 0.25)`;
+            this.rot = Math.random() * Math.PI * 2;
+            this.rotSpeed = (Math.random() - 0.5) * 0.05;
+        }
+        update() {
+            this.x += this.speedX;
+            this.y += this.speedY;
+            this.rot += this.rotSpeed;
+
+            // Mouse repel
+            const dx = mouseX - this.x;
+            const dy = mouseY - this.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 120) {
+                this.x -= (dx / dist) * 3;
+                this.y -= (dy / dist) * 3;
+            }
+
+            if (this.y < -50 || this.x < -50 || this.x > canvas.width + 50) {
+                this.reset();
+            }
+        }
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.rot);
+            
+            if (this.type === 'math') {
+                ctx.fillStyle = this.color;
+                ctx.font = `bold ${this.size}px Fredoka`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.text, 0, 0);
+            } else {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.roundRect(-this.size/2, -this.size/2, this.size, this.size, 4);
+                ctx.fill();
+            }
+            
+            ctx.restore();
+        }
+    }
+
+    for(let i=0; i<40; i++) particles.push(new Particle());
+
+    function animateBg() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+            p.update();
+            p.draw();
+        });
+        requestAnimationFrame(animateBg);
+    }
+    animateBg();
+
+</script>
+</body>
+</html>
